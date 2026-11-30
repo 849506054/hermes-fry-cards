@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.4.6] - 2026-11-30
+
+### Fixed
+
+- `on_message_completed_wait` now accepts and forwards `served_model`. The generated complete hook has passed that keyword since 0.6.4.3, so the hook raised `TypeError: on_message_completed_wait() got an unexpected keyword argument 'served_model'`, `_safe_hook` swallowed it and returned `False`, and every turn fell back to a plain text message instead of a card. Latent until 0.6.4.5 went live (the first release that shipped the 0.6.4.3 injection bodies).
+- `tests/test_completion_hook_contract.py` exercises the real hook with a stub controller, so a call-site/signature drift fails the suite instead of surfacing as missing cards.
+
 ## [0.6.4.5] - 2026-11-27
 
 ### Added
