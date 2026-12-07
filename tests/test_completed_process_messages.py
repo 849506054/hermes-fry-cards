@@ -106,6 +106,36 @@ async def test_repeated_completion_preserves_messages_once_and_rejects_late_delt
 
 
 @pytest.mark.asyncio
+async def test_rejected_draft_moves_into_details_panel():
+    """打回重写的旧稿不消失：正文只留定稿，旧稿按到达顺序接在详情框后面."""
+    ctrl, session = make_session()
+    state = session.segment_state
+    state.on_interim_answer(PROGRESS)
+    state.on_tool_event(1)
+    state.on_answer_delta("旧稿：三处改动都在持久包里，测试跑了一轮。")
+    state.on_completion_answer("改完了，重写后只留这段。", replaced=True)
+    assert await ctrl._do_complete_card_inner(session)
+    card = ctrl._client.cardkit_update.call_args.args[1]
+    assert detail_texts(card) == [PROGRESS, "旧稿：三处改动都在持久包里，测试跑了一轮。"]
+    assert [e["content"] for e in body_content_elements(card) if e["tag"] == "markdown"] == [
+        "改完了，重写后只留这段。"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_preview_inside_final_never_lands_in_details():
+    """预览本身就是定稿的一部分时不算被打回的稿，替换轮次也不多一条."""
+    ctrl, session = make_session()
+    state = session.segment_state
+    state.on_interim_answer(PROGRESS)
+    state.on_answer_delta("改完了。")
+    state.on_completion_answer("改完了。重写后只留这段。", replaced=True)
+    assert await ctrl._do_complete_card_inner(session)
+    card = ctrl._client.cardkit_update.call_args.args[1]
+    assert detail_texts(card) == [PROGRESS]
+
+
+@pytest.mark.asyncio
 async def test_notice_slot_history_survives_cover_and_final_seal():
     ctrl, session = make_session()
     state = session.segment_state

@@ -399,6 +399,35 @@ class SegmentState:
             return
         self._new_answer(text)
 
+    def _replaced_drafts(self, final: str, start_index: int) -> list[tuple[str, str]]:
+        """把定稿顶掉的旧稿收进详情框队列（``replaced`` 轮次专用）.
+
+        只算当前这张卡上的正文段（``start_index`` 之后）；定稿里已经包含的文字
+        是流式预览、不是被打回的稿，留在正文不动；已经登记成中途消息的文本不重复收。
+        """
+        drafts: list[tuple[str, str]] = []
+        known = [message.strip() for _kind, message in self.process_messages if message.strip()]
+        seen = set(known)
+        for index, segment in enumerate(self.segments):
+            if index < start_index or segment.type != SegmentType.ANSWER:
+                continue
+            body = (segment.text or "").strip()
+            # 段里可能已经带着登记过的中途消息（旁白与它的续写共用一段），
+            # 摘掉前缀再判，免得框里同一条文字出现两遍。
+            trimmed = True
+            while trimmed and body:
+                trimmed = False
+                for message in known:
+                    if body.startswith(message):
+                        body = body[len(message):].strip()
+                        trimmed = True
+                        break
+            if not body or body in seen or (final and body in final):
+                continue
+            seen.add(body)
+            drafts.append(("answer", body))
+        return drafts
+
     def on_completion_answer(
         self, text: str, *, replaced: bool = False, start_index: int = 0,
         keep_streamed: bool = False,
@@ -407,17 +436,21 @@ class SegmentState:
 
         ``start_index`` locates the current card after a rollover. Segment objects
         retain their positions so reasoning/tool ranges and split indices stay stable.
-        ``replaced`` remains accepted for hook compatibility; every final replaces.
+        ``replaced`` marks a reply the turn gate bounced and rewrote: the draft it
+        replaced was already on screen, so it moves into the details panel queue
+        instead of vanishing.
         """
         if not self.completed_seen:
             # The final answer stays in the body only; drop the trailing preview
             # entries that make it up (a streamed answer can arrive in several parts).
             final = text.strip()
+            drafts = self._replaced_drafts(final, start_index) if replaced else []
             if final:
                 self.process_messages = [
                     (kind, message) for kind, message in self.process_messages
                     if not (kind == "answer" and message.strip() and message.strip() in final)
                 ]
+            self.process_messages.extend(drafts)
             self._process_kind = None
         self.mark_completed()
         if not text and keep_streamed:
