@@ -2157,16 +2157,28 @@ class CronPatcher:
 # ---------------------------------------------------------------------------
 
 def _default_feishu_adapter_path() -> Path:
-    """Locate plugins/platforms/feishu/adapter.py under known Hermes roots."""
-    rel = Path("plugins") / "platforms" / "feishu" / "adapter.py"
+    """Locate the Feishu adapter under known Hermes roots.
+
+    Up to 0.23.x the adapter shipped in core (``plugins/platforms/feishu``); 1.0.0
+    moved the whole Feishu layer into an official plugin installed under
+    ``HERMES_HOME/plugins/feishu``. Both layouts are searched.
+    """
+    candidates = (
+        Path("plugins") / "platforms" / "feishu" / "adapter.py",
+        Path("plugins") / "feishu" / "adapter.py",
+    )
     for root in _code_roots():
-        candidate = root / rel
-        if candidate.is_file():
-            return candidate
-    tried = ", ".join(str(r) for r in _code_roots())
+        for rel in candidates:
+            candidate = root / rel
+            if candidate.is_file():
+                return candidate
+    installed = hermes_home() / "plugins" / "feishu" / "adapter.py"
+    if installed.is_file():
+        return installed
+    tried = ", ".join(str(r) for r in _code_roots()) + ", " + str(installed)
     raise PatcherError(
-        f"Feishu adapter not found: {rel} (tried: {tried}). "
-        f"Set HERMES_HOME to the dir containing hermes-agent/ and rerun."
+        f"Feishu adapter not found: {candidates[0]} or {candidates[1]} (tried: {tried}). "
+        f"Install the Feishu plugin (hermes plugins install feishu) or set HERMES_HOME."
     )
 
 
