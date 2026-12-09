@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .patcher import SystemNoticePatcher, CronPatcher, Patcher
+    from .patcher import ClarifyPatcher, CronPatcher, Patcher, SystemNoticePatcher
 
 _logger = logging.getLogger("hermes_fry_cards")
 
@@ -123,6 +123,16 @@ def _get_system_notice_patcher() -> SystemNoticePatcher | None:
         return None
 
 
+def _get_clarify_patcher() -> ClarifyPatcher | None:
+    from .patcher import ClarifyPatcher, PatcherError
+
+    try:
+        return ClarifyPatcher()
+    except PatcherError as e:
+        _logger.debug("clarify patcher unavailable: %s", e)
+        return None
+
+
 def _cmd_install() -> int:
     patcher = _get_patcher()
     if patcher is None:
@@ -156,6 +166,15 @@ def _cmd_install() -> int:
         except Exception as e:
             print(f"Cron hook skipped: {e}")
 
+    clarify_patcher = _get_clarify_patcher()
+    if clarify_patcher is not None and not clarify_patcher.is_patched():
+        try:
+            clarify_patcher.verify_target()
+            clarify_patcher.apply()
+            print("Clarify button hook applied.")
+        except Exception as e:
+            print(f"Clarify button hook skipped: {e}")
+
     notice_patcher = _get_system_notice_patcher()
     if notice_patcher is not None and not notice_patcher.is_patched():
         try:
@@ -172,6 +191,14 @@ def _cmd_uninstall() -> int:
     patcher = _get_patcher()
     if patcher is None:
         return 1
+
+    clarify_patcher = _get_clarify_patcher()
+    if clarify_patcher is not None and clarify_patcher.is_patched():
+        try:
+            clarify_patcher.remove()
+            print("Clarify button hook removed.")
+        except Exception as e:
+            print(f"Clarify button hook remove failed: {e}")
 
     notice_patcher = _get_system_notice_patcher()
     if notice_patcher is not None and notice_patcher.is_patched():
@@ -216,6 +243,14 @@ def _cmd_restore() -> int:
         except Exception:
             pass
 
+    clarify_patcher = _get_clarify_patcher()
+    if clarify_patcher is not None:
+        try:
+            clarify_patcher.remove()
+            print("Clarify button hook removed.")
+        except Exception:
+            pass
+
     notice_patcher = _get_system_notice_patcher()
     if notice_patcher is not None:
         try:
@@ -251,6 +286,10 @@ def _cmd_status() -> int:
     cron_patcher = _get_cron_patcher()
     if cron_patcher is not None:
         print(f"Cron hook: {'installed' if cron_patcher.is_patched() else 'not installed'}")
+
+    clarify_patcher = _get_clarify_patcher()
+    if clarify_patcher is not None:
+        print(f"Clarify button hook: {'installed' if clarify_patcher.is_patched() else 'not installed'}")
 
     notice_patcher = _get_system_notice_patcher()
     if notice_patcher is not None:

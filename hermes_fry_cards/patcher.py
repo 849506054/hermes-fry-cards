@@ -2182,6 +2182,31 @@ def _default_feishu_adapter_path() -> Path:
     )
 
 
+MK_CLARIFY_CARD = f"# {PREFIX}_CLARIFY_CARD_BEGIN"
+MK_CLARIFY_CARD_END = f"# {PREFIX}_CLARIFY_CARD_END"
+
+_CLARIFY_BLOCK = f"""{MK_CLARIFY_CARD}
+try:  # hermes-fry-cards: clarify option buttons for Feishu
+    from hermes_fry_cards import clarify as _hl_clarify
+
+    _hl_clarify.apply_patch(
+        FeishuAdapter,
+        SendResult=SendResult,
+        CallBackCard=CallBackCard,
+        P2CardActionTriggerResponse=P2CardActionTriggerResponse,
+        # Hermes 1.0.0 的官方 feishu 插件自带点击者校验 (cards/authz.py); 旧版没有这个名字。
+        ValidateCardAction=globals().get("validate_card_action"),
+    )
+except Exception:  # pragma: no cover - never break the adapter import
+    import logging as _hl_logging
+
+    _hl_logging.getLogger("hermes_fry_cards").warning(
+        "[fry-cards] clarify button patch failed to apply", exc_info=True
+    )
+{MK_CLARIFY_CARD_END}
+"""
+
+
 MK_SYSTEM_NOTICE = f"# {PREFIX}_SYSTEM_NOTICE_BEGIN"
 MK_SYSTEM_NOTICE_END = f"# {PREFIX}_SYSTEM_NOTICE_END"
 
@@ -2244,3 +2269,133 @@ class SystemNoticePatcher:
             return
         content = _remove_block_checked(content, MK_SYSTEM_NOTICE, MK_SYSTEM_NOTICE_END)
         _atomic_write(self.adapter_path, content)
+
+
+class ClarifyPatcher:
+    """Append a runtime-patch block to the Feishu adapter (clarify buttons).
+
+    Unlike the gateway hooks (AST injection into method bodies), this patch
+    only appends a self-contained block at module scope; the actual behavior
+    lives in ``hermes_fry_cards.clarify`` and is applied via monkey-patching
+    when the adapter module is imported.  Removal is a plain block delete.
+    """
+
+    def __init__(self, adapter_path: Path | None = None) -> None:
+        self.adapter_path = adapter_path or _default_feishu_adapter_path()
+        if not self.adapter_path.exists():
+            raise PatcherError(f"Feishu adapter not found: {self.adapter_path}")
+
+    def is_patched(self) -> bool:
+        return MK_CLARIFY_CARD in self.adapter_path.read_text(encoding="utf-8")
+
+    def _package_files(self) -> list[Path]:
+        """飞书插件包内的模块文件（adapter.py 及其同目录兄弟模块）."""
+        try:
+            return sorted(p for p in self.adapter_path.parent.glob("*.py") if p.is_file())
+        except OSError:
+            return [self.adapter_path]
+
+    def native_clarify_modules(self) -> list[str]:
+        """自带 ``send_clarify`` 实现的上游模块名（空列表 = 上游没有）。
+
+        Hermes 1.0.0 起 feishu 适配器是独立官方插件，其 clarify 卡片实现在
+        ``adapter_choice_cards.py`` 的 ``FeishuChoiceCardsMixin.send_clarify``（不在
+        ``adapter.py``），所以只扫 adapter.py 会漏判。
+
+        上游自带实现时插件仍然装：fry 的卡片（多选勾选 + 卡内输入框）比上游的
+        编号按钮更好用，补丁在运行时把上游实现盖掉（``cls.send_clarify``），并按
+        上游的口径做点击者校验与退卡。
+        """
+        found: list[str] = []
+        for path in self._package_files():
+            try:
+                text = path.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            if re.search(r"^[ \t]*(async[ \t]+)?def[ \t]+send_clarify\b", text, re.M):
+                found.append(path.name)
+        return found
+
+    def _method_source(self, name: str) -> str:
+        """取适配器里某个方法的源码片段（找不到返回空串）."""
+        try:
+            content = self.adapter_path.read_text(encoding="utf-8")
+            tree = ast.parse(content)
+        except (OSError, SyntaxError):
+            return ""
+        lines = content.splitlines()
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
+                start = max(node.lineno - 1, 0)
+                end = node.end_lineno or node.lineno
+                return "\n".join(lines[start:end])
+        return ""
+
+    def approval_gate_needs_helper(self) -> bool:
+        """上游的审批点击是否仍走群准入门（旧版 Hermes），即补丁是否还需要那个复核 helper。
+
+        旧版 Hermes：``_handle_approval_card_action`` 用 ``_allow_group_message`` 群准入门拦
+        人工点击（没有按聊天规则时全员被拒），插件用 ``_is_interactive_operator_authorized``
+        复核后放行。Hermes 1.0.0 的官方 feishu 插件自己校验点击者
+        （``cards/authz.py`` 的 ``validate_card_action`` / ``is_operator_authorized``），
+        审批点击不再经过群准入门，``_is_interactive_operator_authorized`` 也随之消失 ——
+        那时补丁既多余、又会把点击全拒。
+        """
+        content = self.adapter_path.read_text(encoding="utf-8", errors="ignore")
+        if "def _is_interactive_operator_authorized" not in content:
+            return False
+        return "_allow_group_message" in self._method_source("_handle_approval_card_action")
+
+    def verify_target(self) -> None:
+        content = self.adapter_path.read_text(encoding="utf-8")
+        required = [
+            "class FeishuAdapter",
+            "def _on_card_action_trigger",
+            "def _feishu_send_with_retry",
+            "def _finalize_send_result",
+            "SendResult",
+        ]
+        if self.approval_gate_needs_helper():
+            # 只有仍用旧群准入门的那代 Hermes 才需要这个复核 helper。
+            required.append("def _is_interactive_operator_authorized")
+        missing = [name for name in required if name not in content]
+        if missing:
+            raise PatcherError(
+                "Feishu adapter is missing expected anchors: "
+                + ", ".join(missing)
+                + " — Hermes version may be incompatible"
+            )
+
+    def apply(self) -> None:
+        content = self.adapter_path.read_text(encoding="utf-8")
+        has_markers = MK_CLARIFY_CARD in content or MK_CLARIFY_CARD_END in content
+        if has_markers:
+            cleaned = _remove_block_checked(content, MK_CLARIFY_CARD, MK_CLARIFY_CARD_END)
+            if content.count(MK_CLARIFY_CARD) == 1 and content.count(MK_CLARIFY_CARD_END) == 1:
+                return
+            content = cleaned
+        self.verify_target()
+        if not has_markers:
+            self._backup()
+        if content and not content.endswith("\n"):
+            content += "\n"
+        content += _CLARIFY_BLOCK
+        _atomic_write(self.adapter_path, content)
+
+    def remove(self) -> None:
+        content = self.adapter_path.read_text(encoding="utf-8")
+        if MK_CLARIFY_CARD not in content and MK_CLARIFY_CARD_END not in content:
+            return
+        content = _remove_block_checked(content, MK_CLARIFY_CARD, MK_CLARIFY_CARD_END)
+        _atomic_write(self.adapter_path, content)
+
+    def restore(self) -> None:
+        backup = self.adapter_path.with_suffix(self.adapter_path.suffix + _BACKUP_SUFFIX)
+        if not backup.exists():
+            raise PatcherError(f"No backup found: {backup}")
+        shutil.copy2(backup, self.adapter_path)
+
+    def _backup(self) -> None:
+        backup = self.adapter_path.with_suffix(self.adapter_path.suffix + _BACKUP_SUFFIX)
+        if not backup.exists():
+            shutil.copy2(self.adapter_path, backup)
