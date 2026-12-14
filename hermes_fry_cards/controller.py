@@ -1229,7 +1229,6 @@ class StreamCardController(StreamingController):
             self._yield_to_gateway(session, reason="no_card")
             return False
 
-        session.segment_state.mark_completed()
         session.flush.mark_completed()
         await session.flush.wait_for_flush()
         _logger.info(
@@ -1250,6 +1249,10 @@ class StreamCardController(StreamingController):
             answer_rewritten=answer_rewritten,
             preserve_partial=is_error or is_interrupted,
         )
+        # 定稿应用完再标完成：on_completion_answer 只在未完成时把被打回的旧稿
+        # 收进详情框，先标完成会让那次收集整段跳过。
+        if session.segment_state is not None:
+            session.segment_state.mark_completed()
         if is_error:
             session.mark_failed(reason="agent_returned_error")
         elif is_interrupted:

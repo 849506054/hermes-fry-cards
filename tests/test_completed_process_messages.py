@@ -112,13 +112,33 @@ async def test_rejected_draft_moves_into_details_panel():
     state = session.segment_state
     state.on_interim_answer(PROGRESS)
     state.on_tool_event(1)
-    state.on_answer_delta("旧稿：三处改动都在持久包里，测试跑了一轮。")
+    state.on_answer_delta("旧稿：三处改动都在持久包里，测试跑了一轮。")  # noqa: RUF001
     state.on_completion_answer("改完了，重写后只留这段。", replaced=True)
     assert await ctrl._do_complete_card_inner(session)
     card = ctrl._client.cardkit_update.call_args.args[1]
-    assert detail_texts(card) == [PROGRESS, "旧稿：三处改动都在持久包里，测试跑了一轮。"]
+    assert detail_texts(card) == [PROGRESS, "旧稿：三处改动都在持久包里，测试跑了一轮。"]  # noqa: RUF001
     assert [e["content"] for e in body_content_elements(card) if e["tag"] == "markdown"] == [
-        "改完了，重写后只留这段。"
+        "改完了，重写后只留这段。"  # noqa: RUF001
+    ]
+
+
+@pytest.mark.asyncio
+async def test_rejected_draft_survives_production_completion_order():
+    """生产收尾顺序（先 flush、再应用定稿、最后 mark_completed）下旧稿照样进框."""
+    ctrl, session = make_session()
+    state = session.segment_state
+    state.on_interim_answer(PROGRESS)
+    state.on_tool_event(1)
+    state.on_answer_delta("旧稿：三处改动都在持久包里，测试跑了一轮。")  # noqa: RUF001
+    assert await ctrl.on_completed_wait(
+        message_id=session.message_id,
+        answer="改完了，重写后只留这段。",  # noqa: RUF001
+        answer_rewritten=True,
+    )
+    card = ctrl._client.cardkit_update.call_args.args[1]
+    assert detail_texts(card) == [PROGRESS, "旧稿：三处改动都在持久包里，测试跑了一轮。"]  # noqa: RUF001
+    assert [e["content"] for e in body_content_elements(card) if e["tag"] == "markdown"] == [
+        "改完了，重写后只留这段。"  # noqa: RUF001
     ]
 
 

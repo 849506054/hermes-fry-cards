@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.4.9] - 2026-12-14
+
+### Fixed
+
+- The bounced draft reaches the completed details panel again: `on_completed_wait` marked the session completed before applying the final answer, so `on_completion_answer` skipped the draft collection it does only while the session is unfinished. The completion flag is now set after the payload is applied, and a test drives that production order.
+
 ## [0.6.4.6] - 2026-11-30
 
 ### Fixed
