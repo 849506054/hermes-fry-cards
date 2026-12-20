@@ -25,6 +25,7 @@ _REASONING_MAX_BYTES = 10000
 
 __all__ = [
     "_ANSWER_MAX_BYTES",
+    "_MAX_CARD_TABLES",
     "_REASONING_MAX_BYTES",
     "_downgrade_tables",
     "_find_tables_outside_code_blocks",
@@ -285,7 +286,8 @@ def _compact_table(table_text: str, table_number: int) -> str:
     return "\n".join(compact_lines) + "\n"
 
 
-def _transform_table_overflow(text: str, max_tables: int, *, lang: str | None = None) -> str:
+def _transform_table_overflow(text: str, max_tables: int, *, lang: str | None = None,
+                              notice: bool = True) -> str:
     """超过 max_tables 的表格压缩为字段列表，前面的表格原样保留."""
     blocks = _scan_markdown_blocks(text)
     table_seen = 0
@@ -295,7 +297,7 @@ def _transform_table_overflow(text: str, max_tables: int, *, lang: str | None = 
         if block.kind == "table":
             table_seen += 1
             if table_seen > max_tables:
-                if not notice_added:
+                if notice and not notice_added:
                     parts.append(f"\n> {_content_t('table_overflow_notice', lang=lang)}\n\n")
                     notice_added = True
                 parts.append(_compact_table(block.text, table_seen))
@@ -304,12 +306,13 @@ def _transform_table_overflow(text: str, max_tables: int, *, lang: str | None = 
     return "".join(parts)
 
 
-def _downgrade_tables(text: str, limit: int = _MAX_CARD_TABLES, *, lang: str | None = None) -> str:
+def _downgrade_tables(text: str, limit: int = _MAX_CARD_TABLES, *, lang: str | None = None,
+                      notice: bool = True) -> str:
     """超限表格无损压缩为字段列表（取代旧代码块包装 — 内容保留且可读性更好）."""
     if "|" not in text:
         return text
     try:
-        return _transform_table_overflow(text, limit, lang=lang)
+        return _transform_table_overflow(text, limit, lang=lang, notice=notice)
     except Exception:
         _logger.debug("table compaction failed, fallback to code-block wrap", exc_info=True)
     # 回退：包装为代码块（内容可见但飞书不渲染为表格元素）

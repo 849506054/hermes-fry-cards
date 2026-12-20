@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.4.10] - 2026-12-20
+
+### Fixed
+
+- A table in a completed details message no longer blocks sealing the card: process messages (interim notes, background receipts, bounced drafts) went through the native-table path, and Feishu rejects a `table` element inside a `collapsible_panel` with `code=10002` (the plain-text fallback then reported an element-limit overflow). The details panel now renders its messages markdown-only and downgrades tables to field-list text; tables in the answer body keep rendering as native `table` elements.
+
 ## [0.6.4.9] - 2026-12-14
 
 ### Fixed

@@ -123,6 +123,27 @@ async def test_rejected_draft_moves_into_details_panel():
 
 
 @pytest.mark.asyncio
+async def test_table_in_details_panel_is_downgraded_to_text():
+    """框内只收 markdown：旧稿里的表格降成字段列表文本，正文表格仍走原生 table。"""
+    ctrl, session = make_session()
+    state = session.segment_state
+    state.on_interim_answer(PROGRESS)
+    state.on_tool_event(1)
+    state.on_answer_delta("版本体积：\n\n| 版本 | 体积 |\n| --- | --- |\n| 初 | 8,639 B |\n")  # noqa: RUF001
+    state.on_completion_answer(
+        "统计：\n\n| 版本 | 体积 |\n| --- | --- |\n| 现在 | 9,772 B |\n",  # noqa: RUF001
+        replaced=True,
+    )
+    assert await ctrl._do_complete_card_inner(session)
+    card = ctrl._client.cardkit_update.call_args.args[1]
+    children = detail_children(card)
+    assert all(child["tag"] == "markdown" for child in children)
+    joined = "".join(detail_texts(card))
+    assert "**Table 1 · Row 1**" in joined and "版本: 初" in joined
+    assert [e for e in body_content_elements(card) if e.get("tag") == "table"], "正文表格应仍是原生 table"
+
+
+@pytest.mark.asyncio
 async def test_rejected_draft_survives_production_completion_order():
     """生产收尾顺序（先 flush、再应用定稿、最后 mark_completed）下旧稿照样进框."""
     ctrl, session = make_session()

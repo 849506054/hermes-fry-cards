@@ -14,6 +14,7 @@ from ..streaming.segments import Segment, SegmentType
 from ..streaming.tooluse import ToolDisplayStep
 from .i18n import _LOCALES, _T, _content_lang, _content_t, _i18n, _t
 from .markdown import (
+    _MAX_CARD_TABLES,
     _REASONING_MAX_BYTES,
     _downgrade_tables,
     _split_long_text,
@@ -424,16 +425,21 @@ _TABLE_ROW_MAX_HEIGHT = "999px"
 @styled_builder
 def _append_content_elements(
     elements: list[dict], content: str, *, text_size: str | None = None, config: Config | None = None,
+    native_tables: bool = True,
 ) -> None:
     """正文 → 元素列表：文本片段出 markdown 元素，表格片段出原生 table 元素.
 
     仅传字符串/纯文本组件的卡片（完成态、cron、后台推送）共用此入口，
     保证同一个 markdown 表格在任何卡片里都渲染成同一种元素。
+    native_tables=False 用于折叠面板内层（只收 markdown）：表格降成字段列表文本行。
     """
-    content = _downgrade_tables(optimize_markdown_style(content))
+    content = optimize_markdown_style(content)
+    content = _downgrade_tables(
+        content, limit=_MAX_CARD_TABLES if native_tables else 0, notice=native_tables,
+    )
     content = clamp_utf8(content, preserve_tail=True)
     for kind, part in split_markdown_tables(content):
-        if kind == "table":
+        if kind == "table" and native_tables:
             parsed = parse_table_block(part)
             if parsed:
                 elements.append(_build_table_element(*parsed))
@@ -1347,7 +1353,9 @@ def build_complete_card(
         # 因此不再另外补「本轮没有中途消息」这句占位。
         unified_children: list[dict] = [_completed_counts_element(reasoning_count, tool_count)]
         for message in detail_messages:
-            _append_content_elements(unified_children, message, text_size=body_text_size)
+            # 折叠面板内层只收 markdown：表格在框内降成文本行，正文照用原生 table
+            _append_content_elements(unified_children, message, text_size=body_text_size,
+                                     native_tables=False)
         # 框头耗时口径固定为整轮（用户口径）：不随工具明细开关在「工具累计」和
         # 「整轮」之间漂移；拿不到整轮时长时退回工具累计。
         panel_elapsed_ms = 0
