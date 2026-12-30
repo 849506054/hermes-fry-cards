@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0.1] - 2026-12-30
+
+### Fixed
+
+- Long markdown code blocks stay fenced when `_split_long_text` cuts across chunk boundaries: the chunk tail closes the open fence and the next chunk reopens it with the original opening line and language tag (ported from upstream v0.8.0 #75). Ships together with 0.6.4.11's interim-commentary deduplication (upstream v0.7.9 T-345) under the `0.8.0.x` fork series.
+
 ## [0.6.4.11] - 2026-12-30
 
 ### Fixed
