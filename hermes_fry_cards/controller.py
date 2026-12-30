@@ -875,6 +875,27 @@ class StreamCardController(StreamingController):
             return False
         return self._on_thinking_segment(session, text)
 
+    def on_interim_already_delivered(
+        self, *, message_id: str, text: str, session_key: str | None = None
+    ) -> bool:
+        """already_streamed 的 interim 文本若已在卡片上，吞掉避免核心卡外重发."""
+        if not self.enabled:
+            return False
+        session = self._resolve_session(message_id, session_key)
+        if session is None or session.guard.should_skip("on_interim_already_delivered"):
+            return False
+        if session.segment_state is None:
+            return False
+        normalized = re.sub(r"\s+", " ", text).strip()
+        if not normalized:
+            return False
+        for seg in session.segment_state.segments:
+            if seg.type == "answer":
+                seg_text = re.sub(r"\s+", " ", seg.text).strip()
+                if seg_text == normalized or seg_text.startswith(normalized):
+                    return True
+        return False
+
     def on_reasoning(self, *, message_id: str, text: str, session_key: str | None = None) -> bool:
         """Native model reasoning delta (incremental append)."""
         session = self._resolve_session(message_id, session_key)

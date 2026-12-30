@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.4.11] - 2026-12-30
+
+### Fixed
+
+- A commentary line already streamed into the card is no longer sent again as a gray block below the card when the platform has `show_reasoning: true`. In that mode Hermes 1.0.0 keeps `stream_deltas_enabled` off, and the interim callback re-sends text whose deltas already landed in the card. Ported from upstream v0.7.9 (T-345): the injected interim hook asks the controller whether the text is already on the card (equal or prefix after whitespace normalization) and returns before core sends it again; text that is not on the card passes through unchanged.
+
 ## [0.6.4.10] - 2026-12-20
 
 ### Fixed

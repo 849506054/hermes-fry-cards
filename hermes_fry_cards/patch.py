@@ -772,6 +772,12 @@ def on_thinking_delta(*, ctrl: Any, message_id: str, text: str, session_key: str
 
 
 @_safe_hook(default_return=False, log_level="debug")
+def on_interim_already_delivered(*, ctrl: Any, message_id: str, text: str, session_key: str | None = None) -> bool:
+    """[注入点 5b] _interim_assistant_cb 的 already_streamed 兜底."""
+    return bool(ctrl.on_interim_already_delivered(message_id=message_id, text=text, session_key=session_key))
+
+
+@_safe_hook(default_return=False, log_level="debug")
 def on_reasoning_delta(*, ctrl: Any, message_id: str, text: str, session_key: str | None = None) -> bool:
     """[注入点 6] reasoning_callback — native model reasoning delta."""
     return bool(ctrl.on_reasoning(message_id=message_id, text=text, session_key=session_key))
